@@ -1,27 +1,22 @@
 #!/usr/bin/env python3
 """
-hreflang-check — validate hreflang reciprocity across an international site.
+hreflang-check: check hreflang return tags starting from one URL.
 
-The #1 hreflang bug isn't a typo — it's a *missing return tag*: page A says
-"my French version is B," but B never points back to A. Google then quietly
-ignores the whole cluster. This tool starts from one URL, follows every
-hreflang alternate, fetches each one, and checks that the annotations agree
-in both directions.
+Fetches the start page and the alternates it lists, then checks:
+  * self-reference: each page lists itself
+  * return tags: if A lists B, B lists A
+  * x-default is present
+  * hreflang values are well formed (lang or lang-REGION)
+  * hrefs are absolute
 
-It verifies:
-  • self-reference   — every page must list itself
-  • reciprocity      — if A lists B, B must list A (return tags)
-  • x-default        — recommended fallback is present
-  • code validity    — hreflang values are well-formed (lang / lang-REGION)
-  • absolute URLs    — hrefs are absolute, as Google requires
-
-Zero dependencies. Standard library only.
+Only <link> tags in the HTML are read, not HTTP headers or sitemaps.
+Standard library only.
 
 Usage:
     python3 hreflang_check.py https://example.com/
     python3 hreflang_check.py https://example.com/fr/ --json
 
-MIT License. https://github.com/seoprocheck/hreflang-check
+MIT License. https://github.com/neovalabs/hreflang-check
 """
 from __future__ import annotations
 
@@ -36,8 +31,8 @@ from urllib.error import URLError, HTTPError
 
 __version__ = "1.0.0"
 
-UA = f"hreflang-check/{__version__} (+https://github.com/seoprocheck/hreflang-check)"
-CODE_RE = re.compile(r"^[a-z]{2,3}(-[A-Za-z]{2}|-[A-Za-z]{4})?$")
+UA = f"hreflang-check/{__version__} (+https://github.com/neovalabs/hreflang-check)"
+CODE_RE = re.compile(r"^[a-z]{2,3}(-[a-z]{4})?(-[a-z]{2})?$", re.I)
 # Common mistakes: wrong region/language tokens people reach for.
 KNOWN_BAD = {
     "en-uk": "use en-GB (UK is not an ISO 3166 country code)",
@@ -67,6 +62,8 @@ class HreflangParser(HTMLParser):
 
 def normalize(url: str) -> str:
     url, _ = urldefrag(url)
+    if re.match(r"https?://[^/?]+$", url, re.I):
+        url += "/"          # example.com and example.com/ are the same page
     if url.endswith("/") and url.count("/") > 3:
         url = url.rstrip("/")
     return url
@@ -168,7 +165,7 @@ def audit(start_url: str, max_pages: int = 25) -> dict:
             elif not CODE_RE.match(lang):
                 add(url, "error", f"invalid hreflang code '{lang}'")
             if raw and not raw.lower().startswith(("http://", "https://")):
-                add(url, "warn", f"relative href '{raw}' — Google requires absolute URLs")
+                add(url, "warn", f"relative href '{raw}'; Google requires absolute URLs")
 
     if not has_xdefault:
         add(start, "warn", "no x-default hreflang in the cluster (recommended fallback)")
@@ -178,7 +175,7 @@ def audit(start_url: str, max_pages: int = 25) -> dict:
     return {
         "start": start,
         "cluster": sorted(cluster),
-        "pages_checked": len([u for u in cluster if pages.get(u)]),
+        "pages_checked": len([u for u in cluster if u in pages and u not in errors]),
         "truncated": truncated,
         "ok": errs == 0,
         "errors": errs,
@@ -223,7 +220,7 @@ def print_report(r: dict) -> None:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="hreflang-check",
-        description="Validate hreflang reciprocity across an international site.")
+        description="Check hreflang return tags starting from one URL.")
     p.add_argument("url", help="any URL in the hreflang cluster to start from")
     p.add_argument("--json", action="store_true")
     p.add_argument("--max", type=int, default=25,

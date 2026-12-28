@@ -1,7 +1,7 @@
 <h1 align="center">hreflang-check</h1>
 
 <p align="center">
-  <strong>Catch the hreflang bug that silently kills international rankings: the missing return tag.</strong>
+  <strong>Check hreflang return tags, self-references and codes, starting from one URL.</strong>
 </p>
 
 <p align="center">
@@ -12,46 +12,42 @@
 
 ---
 
-Most broken hreflang isn't a typo — it's **non-reciprocity**. Page A says "my French version is B," but B never points back to A, so Google ignores the entire cluster and your localized pages compete with each other instead of ranking in their markets.
+Give it one URL. It fetches that page and the alternates it lists, and checks that they reference each other. Google ignores hreflang annotations that aren't returned: if page A points to B, B has to point back to A.
 
-`hreflang-check` starts from any one URL, follows every hreflang alternate, fetches each page, and verifies the annotations agree **in both directions — and by language, not just by URL.**
-
-No API keys. No dependencies — just Python.
+No API keys. Python only.
 
 ## Install
 
 ```bash
-git clone https://github.com/seoprocheck/hreflang-check.git
+git clone https://github.com/neovalabs/hreflang-check.git
 cd hreflang-check
 python3 hreflang_check.py https://example.com/
 ```
 
-> Requires Python 3.8+. Standard library only — nothing to `pip install`.
+Python 3.8+, standard library only. Nothing to `pip install`.
 
 ## What it checks
 
-| Check | Why it matters |
+| Check | Detail |
 |---|---|
-| **Reciprocity / return tags** | If A → B, then B must → A **with A's own language tag**. The #1 cause of ignored clusters. |
-| **Self-reference** | Every page must list *itself* — Google requires it, and most CMS templates forget. |
-| **x-default** | The recommended fallback for unmatched users; flagged if the cluster has none. |
-| **Code validity** | `hreflang` values must be well-formed (`en`, `fr-FR`, `pt-BR`, `x-default`) — catches classics like `en-UK` (should be `en-GB`). |
-| **Absolute URLs** | Google requires absolute `href`s; relative ones are silently dropped. |
-
-The reciprocity check is **language-aware**: it confirms each page references every other with that page's actual self-declared language, so a stray `x-default` pointing at the right URL can't mask a genuinely missing `hreflang="en"` return tag.
+| **Return tags** | Every page in the set must list every other one, with the language that page gives itself. An `x-default` pointing at the right URL doesn't count as the `en` return tag. |
+| **Self-reference** | Each page must list itself. |
+| **x-default** | Warns if the set has none. |
+| **Code format** | Flags malformed values, and warns on common mistakes like `en-UK` (should be `en-GB`). |
+| **Absolute URLs** | Google asks for fully qualified URLs. Relative ones get a warning. |
 
 ## Example
 
 ```
-hreflang reciprocity audit  https://example.com/en/
+hreflang reciprocity audit  https://example.com/en
 ================================================================
   cluster: 3 URL(s), 3 reachable
-    · https://example.com/en/
-    · https://example.com/fr/
-    · https://example.com/de/
+    · https://example.com/de
+    · https://example.com/en
+    · https://example.com/fr
 ----------------------------------------------------------------
-  https://example.com/fr/
-    ✗ missing return tag to https://example.com/en/ (expected hreflang="en")
+  https://example.com/fr
+    ✗ missing return tag to https://example.com/en (expected hreflang="en")
 ----------------------------------------------------------------
   FAIL  ·  1 error(s), 0 warning(s)
 ```
@@ -60,12 +56,19 @@ hreflang reciprocity audit  https://example.com/en/
 
 ```bash
 python3 hreflang_check.py https://example.com/fr/     # start from any locale
-python3 hreflang_check.py https://example.com/ --json # machine-readable
-python3 hreflang_check.py https://example.com/ --max 40  # cap large locale sets
+python3 hreflang_check.py https://example.com/ --json # JSON output
+python3 hreflang_check.py https://example.com/ --max 40  # raise the page limit
 ```
 
-Exit code is non-zero when errors are found — drop it into CI to fail a build on broken hreflang. The `--json` output carries the full cluster, per-page findings, and counts.
+`--max` defaults to 25 pages. `--version` prints the version. The exit code is 1 when there are errors and 2 if the start URL can't be fetched, so it can fail a build. `--json` gives the URL set, the findings and the counts.
+
+## Limits
+
+- It reads `<link>` tags in the HTML only. Hreflang in HTTP headers or XML sitemaps isn't checked.
+- Trailing slashes are ignored when URLs are compared, so a slash mismatch isn't caught.
+- The code check is about format, not the ISO lists.
+- It doesn't check canonicals, noindex, redirects or status codes of the alternates beyond whether they can be fetched.
 
 ## License
 
-MIT © [SEO Pro Check](https://seoprocheck.com) · built by [@seoprocheck](https://github.com/seoprocheck).
+MIT license. Made by [Neova Labs](https://neovalabs.net), first published by [SEO ProCheck](https://seoprocheck.com).
